@@ -1,5 +1,5 @@
 // --- Constants & Defaults ---
-const APP_VERSION = 'v1.14.0';
+const APP_VERSION = 'v1.14.1';
 const TAG_DICTIONARY_PATH = './math_tag_dictionary.json';
 const STORAGE_KEY_PROMPTS = 'tex_sauce_prompts';
 const STORAGE_KEY_API_KEY = 'tex_sauce_api_key';
@@ -15,6 +15,14 @@ const IDB_NAME = 'tex_sauce_maker';
 const IDB_STORE = 'handles';
 const IDB_KEY_TEX_FOLDER = 'tex_folder';
 
+const PREAMBLE_V1_14_0_DEFAULT = `\\documentclass[uplatex,dvipdfmx,a4paper,11pt]{jsarticle}
+\\usepackage{amsmath,amssymb}
+\\usepackage{enumerate}
+\\usepackage{xcolor}
+\\usepackage{tikz}
+\\usetikzlibrary{calc,intersections,arrows.meta}
+% ここに自作命令（\\maruichi, \\df, \\dlim など）の定義や \\usepackage{自作スタイル} を追加してください`;
+
 const DEFAULT_PREAMBLES = [
     {
         id: 'preamble-default',
@@ -24,7 +32,14 @@ const DEFAULT_PREAMBLES = [
 \\usepackage{enumerate}
 \\usepackage{xcolor}
 \\usepackage{tikz}
-\\usetikzlibrary{calc,intersections,arrows.meta}
+\\usetikzlibrary{
+    calc, intersections, through, positioning, backgrounds, fit, matrix, 3d,
+    arrows, arrows.meta, angles, quotes, babel,
+    patterns, shadings, fadings, plotmarks,
+    shapes.geometric, shapes.misc, shapes.arrows, shapes.symbols, shapes.multipart,
+    decorations.pathreplacing, decorations.markings, decorations.pathmorphing, decorations.text,
+    trees, chains, scopes
+}
 % ここに自作命令（\\maruichi, \\df, \\dlim など）の定義や \\usepackage{自作スタイル} を追加してください`
     }
 ];
@@ -1175,6 +1190,12 @@ function loadPreambles() {
     state.preambles = Array.isArray(preambles) && preambles.length > 0
         ? preambles
         : DEFAULT_PREAMBLES.map(p => ({ ...p }));
+    // v1.14.0の初期プリアンブルを未編集のまま使っている場合は、TikZライブラリを増やした新しい初期値に置き換える
+    state.preambles.forEach(p => {
+        if (p.id === DEFAULT_PREAMBLES[0].id && p.content === PREAMBLE_V1_14_0_DEFAULT) {
+            p.content = DEFAULT_PREAMBLES[0].content;
+        }
+    });
     const selectedId = localStorage.getItem(STORAGE_KEY_SELECTED_PREAMBLE);
     state.selectedPreambleId = state.preambles.some(p => p.id === selectedId)
         ? selectedId
