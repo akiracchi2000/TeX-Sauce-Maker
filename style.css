@@ -887,3 +887,76 @@ textarea {
     /* Red-ish */
     font-weight: bold;
 }
+
+/* Preamble (v1.14.0) */
+.preamble-section {
+    flex: 0 0 auto;
+}
+
+.preamble-actions {
+    display: flex;
+    gap: 12px;
+}
+
+.preamble-actions button:disabled {
+    color: var(--text-sub);
+    opacity: 0.5;
+    cursor: not-allowed;
+    text-decoration: none;
+}
+
+.danger-text {
+    color: var(--danger-color);
+}
+
+.preamble-input {
+    min-height: 180px;
+    margin-bottom: 8px;
+    resize: vertical;
+    font-family: 'Roboto Mono', monospace;
+    font-size: 0.85rem;
+    line-height: 1.5;
+    tab-size: 4;
+}
+
+.preamble-input:focus {
+    outline: 2px solid var(--primary-color);
+    border-color: transparent;
+}
+
+/* .tex export settings */
+.settings-group {
+    margin-top: 1.5rem;
+    padding-top: 1rem;
+    border-top: 1px solid var(--border-color);
+}
+
+.settings-group h4 {
+    margin: 0 0 0.75rem;
+    font-size: 0.95rem;
+}
+
+.folder-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.folder-name {
+    flex: 1;
+    font-size: 0.9rem;
+    color: var(--text-sub);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.small-btn {
+    padding: 6px 12px;
+    font-size: 0.85rem;
+}
+
+#write-vscode-settings-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}

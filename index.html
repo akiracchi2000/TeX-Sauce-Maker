@@ -8,7 +8,7 @@
     <link rel="manifest" href="manifest.json?v=4">
     <meta name="mobile-web-app-capable" content="yes">
     <link rel="apple-touch-icon" href="icon-192x192.png?v=4">
-    <link rel="stylesheet" href="style.css?v=1.12.2">
+    <link rel="stylesheet" href="style.css?v=1.14.0">
     <style>
         /* Browser extensions may append elements to body. Keep them from shrinking the app. */
         body { display: block; }
@@ -95,7 +95,21 @@
                         </div>
                     </section>
 
-
+                    <!-- Preamble Section -->
+                    <section class="preamble-section">
+                        <div class="section-header">
+                            <h2>プリアンブル</h2>
+                            <div class="preamble-actions">
+                                <button id="new-preamble-btn" class="text-btn" type="button">新規</button>
+                                <button id="rename-preamble-btn" class="text-btn" type="button">名前変更</button>
+                                <button id="delete-preamble-btn" class="text-btn danger-text" type="button">削除</button>
+                            </div>
+                        </div>
+                        <select id="preamble-select" class="prompt-select" aria-label="プリアンブルの選択"></select>
+                        <textarea id="preamble-input" class="preamble-input" spellcheck="false" rows="10"
+                            placeholder="\documentclass{...} から \begin{document} の前までを入力"></textarea>
+                        <p class="input-hint">.tex出力のときに、このプリアンブルと生成結果を合わせて1つのファイルにします。入力は自動で保存されます。</p>
+                    </section>
                 </div>
 
                 <div class="right-panel">
@@ -122,6 +136,9 @@
                                 </button>
                                 <button id="obsidian-export-btn" class="secondary-btn" hidden>
                                     <span class="material-icons-round">description</span> Obsidian用.md変換
+                                </button>
+                                <button id="tex-export-btn" class="secondary-btn" hidden title="プリアンブルと合わせて.texファイルを保存します">
+                                    <span class="material-icons-round">save</span> .tex出力
                                 </button>
                             </div>
                         </div>
@@ -160,6 +177,33 @@
                         style="margin-top: 1rem; display: flex; align-items: center; gap: 0.5rem;">
                         <input type="checkbox" id="sound-enabled-check">
                         <label for="sound-enabled-check">生成完了時に音を鳴らす</label>
+                    </div>
+
+                    <div class="settings-group">
+                        <h4>.tex出力とVSCode</h4>
+                        <label>保存先フォルダ</label>
+                        <div class="folder-row">
+                            <span id="tex-folder-name" class="folder-name">未設定（毎回保存先を選びます）</span>
+                            <button id="choose-tex-folder-btn" class="secondary-btn small-btn" type="button">選択</button>
+                            <button id="clear-tex-folder-btn" class="text-btn" type="button">解除</button>
+                        </div>
+                        <label for="tex-folder-path-input" style="margin-top: 0.75rem;">保存先フォルダのパス（VSCodeで開くときに使います）</label>
+                        <input type="text" id="tex-folder-path-input" placeholder="例: C:\Users\ユーザー名\Documents\TeX">
+                        <p class="hint">ブラウザーはフォルダの場所を取得できないため、エクスプローラーのアドレス欄からコピーして貼り付けてください。</p>
+                        <div class="setting-item" style="display: flex; align-items: center; gap: 0.5rem; margin-top: 0.5rem;">
+                            <input type="checkbox" id="open-vscode-check">
+                            <label for="open-vscode-check">.tex出力後にVSCodeで開く</label>
+                        </div>
+                        <label for="tex-engine-select" style="margin-top: 0.75rem;">コンパイル方式</label>
+                        <select id="tex-engine-select" class="prompt-select" style="margin-bottom: 0.5rem;">
+                            <option value="uplatex">upLaTeX + dvipdfmx</option>
+                            <option value="platex">pLaTeX + dvipdfmx</option>
+                            <option value="lualatex">LuaLaTeX</option>
+                        </select>
+                        <button id="write-vscode-settings-btn" class="secondary-btn" type="button">
+                            <span class="material-icons-round">build</span> 保存先にVSCodeのコンパイル設定を作成
+                        </button>
+                        <p class="hint">保存先フォルダに .vscode/settings.json を作り、LaTeX Workshopで上のコンパイル方式を使えるようにします。既にある場合は上書きしません。</p>
                     </div>
                 </div>
                 <div class="modal-footer">
@@ -237,7 +281,7 @@
         pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
     </script>
 
-    <script src="app.js?v=1.13.3"></script>
+    <script src="app.js?v=1.14.0"></script>
 </body>
 
 </html>

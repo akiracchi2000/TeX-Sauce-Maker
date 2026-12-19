@@ -1,11 +1,33 @@
 // --- Constants & Defaults ---
-const APP_VERSION = 'v1.13.3';
+const APP_VERSION = 'v1.14.0';
 const TAG_DICTIONARY_PATH = './math_tag_dictionary.json';
 const STORAGE_KEY_PROMPTS = 'tex_sauce_prompts';
 const STORAGE_KEY_API_KEY = 'tex_sauce_api_key';
 const STOREAGE_KEY_SELECTED_PROMPT = 'tex_sauce_selected_prompt_id';
 const STORAGE_KEY_MODEL_NAME = 'tex_sauce_model_name';
 const STORAGE_KEY_SOUND_ENABLED = 'tex_sauce_sound_enabled';
+const STORAGE_KEY_PREAMBLES = 'tex_sauce_preambles';
+const STORAGE_KEY_SELECTED_PREAMBLE = 'tex_sauce_selected_preamble_id';
+const STORAGE_KEY_TEX_FOLDER_PATH = 'tex_sauce_tex_folder_path';
+const STORAGE_KEY_OPEN_VSCODE = 'tex_sauce_open_vscode';
+const STORAGE_KEY_TEX_ENGINE = 'tex_sauce_tex_engine';
+const IDB_NAME = 'tex_sauce_maker';
+const IDB_STORE = 'handles';
+const IDB_KEY_TEX_FOLDER = 'tex_folder';
+
+const DEFAULT_PREAMBLES = [
+    {
+        id: 'preamble-default',
+        name: '標準（jsarticle）',
+        content: `\\documentclass[uplatex,dvipdfmx,a4paper,11pt]{jsarticle}
+\\usepackage{amsmath,amssymb}
+\\usepackage{enumerate}
+\\usepackage{xcolor}
+\\usepackage{tikz}
+\\usetikzlibrary{calc,intersections,arrows.meta}
+% ここに自作命令（\\maruichi, \\df, \\dlim など）の定義や \\usepackage{自作スタイル} を追加してください`
+    }
+];
 const DEFAULT_GEMINI_MODEL = 'gemini-3.1-pro-preview';
 const SUPPORTED_GEMINI_MODELS = ['gemini-3.1-pro-preview', 'gemini-3.8-flash', 'gemini-3-flash-preview'];
 
@@ -45,7 +67,13 @@ let state = {
     currentImages: [], // Array of { id, file, base64, mimeType }
     hasGenerated: false,
     receivedTikzCode: [], // Array of raw TikZ code strings received from Clear Maker 2
-    tagDictionary: null
+    tagDictionary: null,
+    preambles: [],
+    selectedPreambleId: null,
+    texFolderHandle: null, // FileSystemDirectoryHandle（.texの保存先）
+    texFolderPath: '',
+    openInVSCode: false,
+    texEngine: 'uplatex'
 };
 
 // --- DOM Elements ---
@@ -92,6 +120,19 @@ const dom = {
     outputCode: document.getElementById('output-code'),
     copyBtn: document.getElementById('copy-btn'),
     obsidianExportBtn: document.getElementById('obsidian-export-btn'),
+    texExportBtn: document.getElementById('tex-export-btn'),
+    preambleSelect: document.getElementById('preamble-select'),
+    preambleInput: document.getElementById('preamble-input'),
+    newPreambleBtn: document.getElementById('new-preamble-btn'),
+    renamePreambleBtn: document.getElementById('rename-preamble-btn'),
+    deletePreambleBtn: document.getElementById('delete-preamble-btn'),
+    texFolderName: document.getElementById('tex-folder-name'),
+    chooseTexFolderBtn: document.getElementById('choose-tex-folder-btn'),
+    clearTexFolderBtn: document.getElementById('clear-tex-folder-btn'),
+    texFolderPathInput: document.getElementById('tex-folder-path-input'),
+    openVSCodeCheck: document.getElementById('open-vscode-check'),
+    texEngineSelect: document.getElementById('tex-engine-select'),
+    writeVSCodeSettingsBtn: document.getElementById('write-vscode-settings-btn'),
     baseNameInput: document.getElementById('base-name-input'),
     additionalPromptInput: document.getElementById('additional-prompt-input'),
     regenerateBtn: document.getElementById('regenerate-btn'),
@@ -135,6 +176,9 @@ async function init() {
     loadPrompts();
     await loadTagDictionary();
     renderPromptSelect();
+    loadPreambles();
+    loadTexExportSettings();
+    await loadTexFolderHandle();
     setupEventListeners();
     showVersion();
 
@@ -664,6 +708,7 @@ async function generateContent(extraPrompt = null) {
     setOutputCode('');
     dom.copyBtn.hidden = true;
     dom.obsidianExportBtn.hidden = true;
+    dom.texExportBtn.hidden = true;
 
     try {
         // Use the edited content directly from the textarea
@@ -704,6 +749,7 @@ async function generateContent(extraPrompt = null) {
 
         dom.copyBtn.hidden = false;
         dom.obsidianExportBtn.hidden = false;
+        dom.texExportBtn.hidden = false;
 
         if (state.soundEnabled) {
             playSuccessSound();
@@ -944,50 +990,7 @@ function normalizePrimaryTagItems(items, category) {
 }
 
 function formatObsidianCodeSections(source) {
-    const blocks = [];
-    let lines = [];
-    let inside = false;
-    let fenceCharacter = null;
-    let fenceLength = 0;
-    const flushBlock = () => {
-        const block = lines.join('\n').trim();
-        if (block) blocks.push(block);
-        lines = [];
-    };
-
-    // 字下げ・言語名なし・閉じフェンス欠落にも対応して本文だけを取り出す。
-    for (const line of source.split(/\r?\n/)) {
-        const fence = line.match(/^\s*(`{3,}|~{3,}|'{3,})\s*([^\s]*)\s*$/);
-        if (fence) {
-            const marker = fence[1];
-            const language = fence[2];
-            if (inside) {
-                if (marker[0] !== fenceCharacter || marker.length < fenceLength) {
-                    lines.push(line);
-                    continue;
-                }
-                if (language) {
-                    // 二重の開始フェンス、または直前の閉じフェンスが欠けた場合。
-                    flushBlock();
-                } else {
-                    flushBlock();
-                    inside = false;
-                }
-            } else {
-                const hadUnfencedContent = lines.some(value => value.trim());
-                flushBlock();
-                // 先頭の開始フェンスだけが欠けたブロックの終了行を認識する。
-                inside = Boolean(language) || !hadUnfencedContent;
-                fenceCharacter = marker[0];
-                fenceLength = marker.length;
-            }
-            continue;
-        }
-        // 生成済みのセクション見出しは書き出し時に付け直す。
-        if (!inside && /^#{1,6}\s/.test(line)) continue;
-        lines.push(line);
-    }
-    flushBlock();
+    const blocks = extractCodeBlocks(source);
 
     return blocks.map((block, index) => {
         const heading = index === 0 ? 'TeXソース' : '解答';
@@ -1161,15 +1164,401 @@ async function callGeminiApiForMetadata(promptText) {
     return data.candidates[0].content.parts[0].text;
 }
 
-async function downloadFile(filename, content) {
+// --- Logic: Preamble ---
+function loadPreambles() {
+    let preambles = [];
+    try {
+        preambles = JSON.parse(localStorage.getItem(STORAGE_KEY_PREAMBLES) || '[]');
+    } catch (error) {
+        console.warn('Failed to parse preambles:', error);
+    }
+    state.preambles = Array.isArray(preambles) && preambles.length > 0
+        ? preambles
+        : DEFAULT_PREAMBLES.map(p => ({ ...p }));
+    const selectedId = localStorage.getItem(STORAGE_KEY_SELECTED_PREAMBLE);
+    state.selectedPreambleId = state.preambles.some(p => p.id === selectedId)
+        ? selectedId
+        : state.preambles[0].id;
+    renderPreambleSelect();
+}
+
+function savePreamblesToStorage() {
+    localStorage.setItem(STORAGE_KEY_PREAMBLES, JSON.stringify(state.preambles));
+    localStorage.setItem(STORAGE_KEY_SELECTED_PREAMBLE, state.selectedPreambleId);
+}
+
+function getSelectedPreamble() {
+    return state.preambles.find(p => p.id === state.selectedPreambleId) || null;
+}
+
+function renderPreambleSelect() {
+    dom.preambleSelect.innerHTML = '';
+    state.preambles.forEach(p => {
+        const option = document.createElement('option');
+        option.value = p.id;
+        option.textContent = p.name;
+        dom.preambleSelect.appendChild(option);
+    });
+    dom.preambleSelect.value = state.selectedPreambleId;
+    const selected = getSelectedPreamble();
+    dom.preambleInput.value = selected ? selected.content : '';
+    dom.deletePreambleBtn.disabled = state.preambles.length <= 1;
+}
+
+function selectPreamble(id) {
+    state.selectedPreambleId = id;
+    savePreamblesToStorage();
+    renderPreambleSelect();
+}
+
+function createPreamble() {
+    const name = prompt('新しいプリアンブルの名前', `プリアンブル${state.preambles.length + 1}`);
+    if (!name || !name.trim()) return;
+    const current = getSelectedPreamble();
+    const preamble = {
+        id: 'preamble-' + Date.now(),
+        name: name.trim(),
+        content: current ? current.content : ''
+    };
+    state.preambles.push(preamble);
+    selectPreamble(preamble.id);
+    showToast('現在の内容をコピーして新しいプリアンブルを作りました');
+}
+
+function renamePreamble() {
+    const preamble = getSelectedPreamble();
+    if (!preamble) return;
+    const name = prompt('プリアンブルの名前', preamble.name);
+    if (!name || !name.trim()) return;
+    preamble.name = name.trim();
+    savePreamblesToStorage();
+    renderPreambleSelect();
+}
+
+function deletePreamble() {
+    const preamble = getSelectedPreamble();
+    if (!preamble || state.preambles.length <= 1) return;
+    if (!confirm(`プリアンブル「${preamble.name}」を削除しますか？`)) return;
+    state.preambles = state.preambles.filter(p => p.id !== preamble.id);
+    selectPreamble(state.preambles[0].id);
+}
+
+// --- Logic: .tex export ---
+function loadTexExportSettings() {
+    state.texFolderPath = localStorage.getItem(STORAGE_KEY_TEX_FOLDER_PATH) || '';
+    state.openInVSCode = localStorage.getItem(STORAGE_KEY_OPEN_VSCODE) === 'true';
+    const engine = localStorage.getItem(STORAGE_KEY_TEX_ENGINE);
+    state.texEngine = TEX_ENGINES[engine] ? engine : 'uplatex';
+    dom.texFolderPathInput.value = state.texFolderPath;
+    dom.openVSCodeCheck.checked = state.openInVSCode;
+    dom.texEngineSelect.value = state.texEngine;
+}
+
+function openHandleDb() {
+    return new Promise((resolve, reject) => {
+        const request = indexedDB.open(IDB_NAME, 1);
+        request.onupgradeneeded = () => request.result.createObjectStore(IDB_STORE);
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+    });
+}
+
+async function idbRequest(mode, action) {
+    const db = await openHandleDb();
+    try {
+        return await new Promise((resolve, reject) => {
+            const tx = db.transaction(IDB_STORE, mode);
+            const request = action(tx.objectStore(IDB_STORE));
+            request.onsuccess = () => resolve(request.result);
+            request.onerror = () => reject(request.error);
+        });
+    } finally {
+        db.close();
+    }
+}
+
+async function loadTexFolderHandle() {
+    try {
+        if ('indexedDB' in window) {
+            state.texFolderHandle = (await idbRequest('readonly', store => store.get(IDB_KEY_TEX_FOLDER))) || null;
+        }
+    } catch (error) {
+        console.warn('Failed to load the .tex folder:', error);
+    }
+    renderTexFolder();
+}
+
+function renderTexFolder() {
+    dom.texFolderName.textContent = state.texFolderHandle
+        ? state.texFolderHandle.name
+        : '未設定（毎回保存先を選びます）';
+    dom.clearTexFolderBtn.hidden = !state.texFolderHandle;
+    dom.writeVSCodeSettingsBtn.disabled = !state.texFolderHandle;
+}
+
+async function chooseTexFolder() {
+    if (!('showDirectoryPicker' in window)) {
+        showToast('このブラウザーではフォルダを選べません（Chrome/Edgeを使ってください）');
+        return;
+    }
+    try {
+        const handle = await window.showDirectoryPicker({ id: 'tex-output', mode: 'readwrite' });
+        state.texFolderHandle = handle;
+        await idbRequest('readwrite', store => store.put(handle, IDB_KEY_TEX_FOLDER));
+        renderTexFolder();
+        showToast(`保存先を「${handle.name}」にしました`);
+    } catch (error) {
+        if (error.name !== 'AbortError') {
+            console.error(error);
+            showToast('フォルダを設定できませんでした: ' + error.message);
+        }
+    }
+}
+
+async function clearTexFolder() {
+    state.texFolderHandle = null;
+    try {
+        await idbRequest('readwrite', store => store.delete(IDB_KEY_TEX_FOLDER));
+    } catch (error) {
+        console.warn(error);
+    }
+    renderTexFolder();
+}
+
+async function ensureFolderPermission(handle) {
+    const options = { mode: 'readwrite' };
+    if ((await handle.queryPermission(options)) === 'granted') return true;
+    return (await handle.requestPermission(options)) === 'granted';
+}
+
+async function fileExists(dirHandle, name) {
+    try {
+        await dirHandle.getFileHandle(name);
+        return true;
+    } catch (error) {
+        if (error.name === 'NotFoundError') return false;
+        throw error;
+    }
+}
+
+async function writeFileToFolder(dirHandle, name, content) {
+    const fileHandle = await dirHandle.getFileHandle(name, { create: true });
+    const writable = await fileHandle.createWritable();
+    await writable.write(content);
+    await writable.close();
+}
+
+// 生成結果からコードブロックの中身を取り出す（フェンスがなければ全体を1ブロックとする）
+function extractCodeBlocks(source) {
+    const blocks = [];
+    let lines = [];
+    let inside = false;
+    let fenceCharacter = null;
+    let fenceLength = 0;
+    const flushBlock = () => {
+        const block = lines.join('\n').trim();
+        if (block) blocks.push(block);
+        lines = [];
+    };
+
+    for (const line of source.split(/\r?\n/)) {
+        const fence = line.match(/^\s*(`{3,}|~{3,}|'{3,})\s*([^\s]*)\s*$/);
+        if (fence) {
+            const marker = fence[1];
+            const language = fence[2];
+            if (inside) {
+                if (marker[0] !== fenceCharacter || marker.length < fenceLength) {
+                    lines.push(line);
+                    continue;
+                }
+                flushBlock();
+                if (!language) inside = false;
+            } else {
+                const hadUnfencedContent = lines.some(value => value.trim());
+                flushBlock();
+                inside = Boolean(language) || !hadUnfencedContent;
+                fenceCharacter = marker[0];
+                fenceLength = marker.length;
+            }
+            continue;
+        }
+        // コードブロックの外の見出し（### 解答 など）はTeXに含めない
+        if (!inside && /^#{1,6}\s/.test(line)) continue;
+        lines.push(line);
+    }
+    flushBlock();
+    return blocks;
+}
+
+// コードブロックがドキュメント全体を含む場合は本文だけを取り出す
+function stripDocumentWrapper(block) {
+    const begin = block.match(/\\begin\{document\}/);
+    if (!begin) return block.replace(/^\s*\\documentclass(\[[^\]]*\])?\{[^}]*\}\s*$/m, '').trim();
+    let body = block.slice(begin.index + begin[0].length);
+    const end = body.search(/\\end\{document\}/);
+    if (end >= 0) body = body.slice(0, end);
+    return body.trim();
+}
+
+function buildTexDocument(preamble, generated) {
+    const blocks = extractCodeBlocks(normalizeGeneratedMarkdown(generated))
+        .map(stripDocumentWrapper)
+        .filter(block => block);
+    const body = blocks.join('\n\n\\bigskip\n\n');
+
+    let head = (preamble || '').trimEnd();
+    // プリアンブル側に \begin{document} まで書かれていても二重にしない
+    const beginIndex = head.search(/\\begin\{document\}/);
+    if (beginIndex >= 0) head = head.slice(0, beginIndex).trimEnd();
+
+    return `${head}\n\n\\begin{document}\n\n${body}\n\n\\end{document}\n`;
+}
+
+function sanitizeFileName(name) {
+    return name.replace(/[\\/:*?"<>|]/g, '_').replace(/\.tex$/i, '').trim() || 'output';
+}
+
+function buildVSCodeUrl(folderPath, fileName) {
+    const normalized = folderPath.replace(/\\/g, '/').replace(/\/+$/, '');
+    const fullPath = `${normalized}/${fileName}`;
+    const prefixed = fullPath.startsWith('/') ? fullPath : '/' + fullPath;
+    return 'vscode://file' + encodeURI(prefixed);
+}
+
+function openInVSCode(url) {
+    const link = document.createElement('a');
+    link.href = url;
+    link.style.display = 'none';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+}
+
+async function exportTexFile() {
+    const generated = getOutputCode();
+    if (!generated.trim()) {
+        showToast('生成結果がありません');
+        return;
+    }
+    const preamble = getSelectedPreamble();
+    if (!preamble || !preamble.content.trim()) {
+        showToast('プリアンブルを入力してください');
+        return;
+    }
+    if (!/\\documentclass/.test(preamble.content)) {
+        showToast('プリアンブルに \\documentclass がありません');
+        return;
+    }
+
+    const content = buildTexDocument(preamble.content, generated);
+    const fileName = sanitizeFileName(dom.baseNameInput.value.trim() || 'output') + '.tex';
+
+    try {
+        if (state.texFolderHandle) {
+            const folder = state.texFolderHandle;
+            if (!(await ensureFolderPermission(folder))) {
+                showToast('保存先フォルダへの書き込みが許可されませんでした');
+                return;
+            }
+            if (await fileExists(folder, fileName)
+                && !confirm(`「${fileName}」は保存先に既にあります。上書きしますか？`)) {
+                return;
+            }
+            await writeFileToFolder(folder, fileName, content);
+            if (state.openInVSCode) {
+                if (state.texFolderPath) {
+                    openInVSCode(buildVSCodeUrl(state.texFolderPath, fileName));
+                    showToast(`「${fileName}」を保存してVSCodeで開きます`);
+                } else {
+                    showToast(`「${fileName}」を保存しました（VSCodeで開くには設定でフォルダのパスを入力してください）`);
+                }
+            } else {
+                showToast(`「${fileName}」を${folder.name}に保存しました`);
+            }
+            return;
+        }
+
+        const saved = await downloadFile(fileName, content, TEX_FILE_TYPE);
+        if (saved) showToast(`「${fileName}」を保存しました`);
+    } catch (error) {
+        console.error('.tex export failed:', error);
+        showToast('.texの保存に失敗しました: ' + error.message);
+    }
+}
+
+// LaTeX Workshop用のコンパイル設定（latexmkを使用）
+const TEX_ENGINES = {
+    uplatex: {
+        label: 'upLaTeX + dvipdfmx',
+        args: ['-e', '$latex=q/uplatex %O -kanji=utf8 -no-guess-input-enc -synctex=1 -interaction=nonstopmode -file-line-error %S/',
+            '-e', '$bibtex=q/upbibtex %O %B/', '-e', '$makeindex=q/upmendex %O -o %D %S/',
+            '-e', '$dvipdf=q/dvipdfmx %O -o %D %S/', '-norc', '-pdfdvi', '-outdir=%OUTDIR%', '%DOC%']
+    },
+    platex: {
+        label: 'pLaTeX + dvipdfmx',
+        args: ['-e', '$latex=q/platex %O -kanji=utf8 -no-guess-input-enc -synctex=1 -interaction=nonstopmode -file-line-error %S/',
+            '-e', '$bibtex=q/pbibtex %O %B/', '-e', '$makeindex=q/mendex %O -o %D %S/',
+            '-e', '$dvipdf=q/dvipdfmx %O -o %D %S/', '-norc', '-pdfdvi', '-outdir=%OUTDIR%', '%DOC%']
+    },
+    lualatex: {
+        label: 'LuaLaTeX',
+        args: ['-e', '$lualatex=q/lualatex %O -synctex=1 -interaction=nonstopmode -file-line-error %S/',
+            '-norc', '-pdflua', '-outdir=%OUTDIR%', '%DOC%']
+    }
+};
+
+function buildVSCodeSettings(engineKey) {
+    const engine = TEX_ENGINES[engineKey] || TEX_ENGINES.uplatex;
+    const toolName = `latexmk (${engineKey})`;
+    return JSON.stringify({
+        'latex-workshop.latex.tools': [
+            { name: toolName, command: 'latexmk', args: engine.args, env: {} }
+        ],
+        'latex-workshop.latex.recipes': [
+            { name: engine.label, tools: [toolName] }
+        ],
+        'latex-workshop.latex.autoBuild.run': 'onSave',
+        'latex-workshop.view.pdf.viewer': 'tab',
+        'files.encoding': 'utf8'
+    }, null, 4) + '\n';
+}
+
+async function writeVSCodeSettings() {
+    const folder = state.texFolderHandle;
+    if (!folder) {
+        showToast('先に保存先フォルダを選んでください');
+        return;
+    }
+    try {
+        if (!(await ensureFolderPermission(folder))) {
+            showToast('保存先フォルダへの書き込みが許可されませんでした');
+            return;
+        }
+        const vscodeDir = await folder.getDirectoryHandle('.vscode', { create: true });
+        if (await fileExists(vscodeDir, 'settings.json')) {
+            showToast('.vscode/settings.json は既にあるため変更しませんでした');
+            return;
+        }
+        await writeFileToFolder(vscodeDir, 'settings.json', buildVSCodeSettings(state.texEngine));
+        showToast(`${folder.name}/.vscode/settings.json を作成しました`);
+    } catch (error) {
+        console.error(error);
+        showToast('設定ファイルを作成できませんでした: ' + error.message);
+    }
+}
+
+const MARKDOWN_FILE_TYPE = { description: 'Markdown File', mime: 'text/markdown', extension: '.md' };
+const TEX_FILE_TYPE = { description: 'TeX File', mime: 'application/x-tex', extension: '.tex' };
+
+async function downloadFile(filename, content, fileType = MARKDOWN_FILE_TYPE) {
     // Chrome/Edgeなどで利用可能な File System Access API を優先
     if ('showSaveFilePicker' in window) {
         try {
             const handle = await window.showSaveFilePicker({
                 suggestedName: filename,
                 types: [{
-                    description: 'Markdown File',
-                    accept: { 'text/markdown': ['.md'] },
+                    description: fileType.description,
+                    accept: { [fileType.mime]: [fileType.extension] },
                 }],
             });
             const writable = await handle.createWritable();
@@ -1185,7 +1574,7 @@ async function downloadFile(filename, content) {
 
     // 従来のダウンロード方式（SafariやFirefox、またはAPIエラー時のフォールバック）
     const element = document.createElement('a');
-    element.setAttribute('href', 'data:text/markdown;charset=utf-8,' + encodeURIComponent(content));
+    element.setAttribute('href', `data:${fileType.mime};charset=utf-8,` + encodeURIComponent(content));
     element.setAttribute('download', filename);
     element.style.display = 'none';
     document.body.appendChild(element);
@@ -1334,6 +1723,7 @@ function setupEventListeners() {
             dom.additionalPromptInput.value = '';
             dom.copyBtn.hidden = true;
             dom.obsidianExportBtn.hidden = true;
+            dom.texExportBtn.hidden = true;
         }
         checkGenerateButtonState(false);
     });
@@ -1356,6 +1746,38 @@ function setupEventListeners() {
     });
 
     dom.obsidianExportBtn.addEventListener('click', exportToObsidian);
+    dom.texExportBtn.addEventListener('click', exportTexFile);
+
+    // Preamble
+    let preambleSaveTimeout;
+    dom.preambleSelect.addEventListener('change', () => selectPreamble(dom.preambleSelect.value));
+    dom.preambleInput.addEventListener('input', () => {
+        const preamble = getSelectedPreamble();
+        if (!preamble) return;
+        preamble.content = dom.preambleInput.value;
+        clearTimeout(preambleSaveTimeout);
+        preambleSaveTimeout = setTimeout(savePreamblesToStorage, 500);
+    });
+    dom.newPreambleBtn.addEventListener('click', createPreamble);
+    dom.renamePreambleBtn.addEventListener('click', renamePreamble);
+    dom.deletePreambleBtn.addEventListener('click', deletePreamble);
+
+    // .tex export settings
+    dom.chooseTexFolderBtn.addEventListener('click', chooseTexFolder);
+    dom.clearTexFolderBtn.addEventListener('click', clearTexFolder);
+    dom.texFolderPathInput.addEventListener('input', () => {
+        state.texFolderPath = dom.texFolderPathInput.value.trim();
+        localStorage.setItem(STORAGE_KEY_TEX_FOLDER_PATH, state.texFolderPath);
+    });
+    dom.openVSCodeCheck.addEventListener('change', () => {
+        state.openInVSCode = dom.openVSCodeCheck.checked;
+        localStorage.setItem(STORAGE_KEY_OPEN_VSCODE, state.openInVSCode);
+    });
+    dom.texEngineSelect.addEventListener('change', () => {
+        state.texEngine = dom.texEngineSelect.value;
+        localStorage.setItem(STORAGE_KEY_TEX_ENGINE, state.texEngine);
+    });
+    dom.writeVSCodeSettingsBtn.addEventListener('click', writeVSCodeSettings);
 
 
     // Auto-Save Prompt Edit

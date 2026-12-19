@@ -4,6 +4,14 @@
 
 ## バージョン履歴
 
+### v1.14.0
+- 左パネルに「プリアンブル」欄を追加。複数のプリアンブルを名前付きで保存し、切り替えられるように変更（入力は自動保存）。
+- 生成結果の下に「.tex出力」ボタンを追加。選択中のプリアンブルと生成結果のコードブロックを合わせ、`\begin{document}`〜`\end{document}` で囲んだ.texファイルを保存。ファイル名は「ファイル名 (ID)」欄の値を使用。
+- 生成結果に `\documentclass` や `\begin{document}` が含まれていても、本文だけを取り出して二重にならないように処理。
+- 設定に「.tex出力とVSCode」を追加。保存先フォルダを一度選べば毎回そこへ保存し、同名ファイルがあるときは上書きを確認。
+- 保存先フォルダのパスを入力して「.tex出力後にVSCodeで開く」をオンにすると、保存したファイルをVSCodeで開く。
+- 保存先フォルダにLaTeX Workshop用の `.vscode/settings.json`（upLaTeX / pLaTeX / LuaLaTeX から選択、latexmk使用）を作成するボタンを追加。既存の設定ファイルは上書きしない。
+
 ### v1.13.3
 - ブラウザー拡張機能がbody直下に追加した要素により、画面右側が空白になってアプリが縮む問題を修正。
 
@@ -119,3 +127,13 @@
 node .\tools\rebuild_primary_tags.js --target "C:\path\to\vault" --dictionary .\math_tag_dictionary.json
 node .\tools\rebuild_primary_tags.js --target "C:\path\to\vault" --dictionary .\math_tag_dictionary.json --write --backup .\tag-backup.json
 ```
+
+## VSCodeでコンパイルする
+
+1. PCにTeX Live（またはW32TeX等）とVSCode、拡張機能「LaTeX Workshop」を入れておきます。
+2. アプリの設定で「.tex出力とVSCode」の保存先フォルダを選び、エクスプローラーのアドレス欄からコピーしたフォルダのパスを貼り付けます。
+3. コンパイル方式を選び、「保存先にVSCodeのコンパイル設定を作成」を押します（初回のみ）。
+4. 「.tex出力後にVSCodeで開く」をオンにして「.tex出力」を押すと、ファイルがVSCodeで開きます。初回はブラウザーが「Visual Studio Codeを開きますか？」と確認するので許可してください。
+5. VSCodeで保存（Ctrl+S）するか、Ctrl+Alt+Bでコンパイルします。PDFはVSCodeのタブに表示されます。
+
+VSCodeでは保存先フォルダを「フォルダーを開く」で開いておくと、`.vscode/settings.json` の設定が確実に使われます。
